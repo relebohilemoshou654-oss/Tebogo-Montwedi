@@ -1,0 +1,6 @@
+{
+  "name": "DOPE CLOUD TRADING",
+  "description": "Autonomous cloud trading platform and DOPE FOREVER SCALPER EA terminal controller for MT4 and MT5.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

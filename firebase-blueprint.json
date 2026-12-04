@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Customer or owner account profile with approval status and active subscription metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["customer", "owner"] },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "paymentReference": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^DOPE-[A-Z0-9]{4,16}$" },
+        "activePlanId": { "type": "string", "maxLength": 64 },
+        "licenceId": { "type": "string", "maxLength": 128 },
+        "activationNotified": { "type": "boolean" },
+        "activationMessage": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "approvalStatus", "paymentReference", "activationNotified", "createdAt", "updatedAt"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Subscription or lifetime licence pricing tier managed by the owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 140 },
+        "billingType": { "type": "string", "enum": ["monthly", "lifetime"] },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 6 },
+        "durationDays": { "type": "number" },
+        "maxBrokerAccounts": { "type": "number" },
+        "benefits": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "billingType", "price", "currency", "durationDays", "maxBrokerAccounts", "benefits", "isActive", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Prepaid manual EFT/bank transfer submission with proof of payment metadata and owner review state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 180 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planName": { "type": "string", "maxLength": 80 },
+        "billingType": { "type": "string", "enum": ["monthly", "lifetime"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 6 },
+        "paymentReference": { "type": "string", "maxLength": 32 },
+        "proofFileName": { "type": "string", "maxLength": 160 },
+        "proofUrl": { "type": "string", "maxLength": 280 },
+        "proofMimeType": { "type": "string", "maxLength": 64 },
+        "proofSizeBytes": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userName", "planId", "planName", "billingType", "amount", "currency", "paymentReference", "proofFileName", "proofUrl", "status", "createdAt", "updatedAt"]
+    },
+    "Licence": {
+      "title": "Licence",
+      "description": "Cryptographically hashed licence bound to a single customer account or permanent owner admin licence.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerEmail": { "type": "string", "maxLength": 180 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "maxLength": 64 },
+        "planName": { "type": "string", "maxLength": 80 },
+        "billingType": { "type": "string", "enum": ["monthly", "lifetime"] },
+        "licenceType": { "type": "string", "enum": ["owner_admin", "customer"] },
+        "adminPrivileges": { "type": "boolean" },
+        "keyHash": { "type": "string", "maxLength": 128 },
+        "keySalt": { "type": "string", "maxLength": 64 },
+        "keyPrefix": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "enum": ["issued", "active", "expired", "revoked", "suspended"] },
+        "maxTerminals": { "type": "number" },
+        "boundDeviceId": { "type": "string", "maxLength": 128 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "redeemedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "planId", "planName", "billingType", "licenceType", "adminPrivileges", "keyHash", "keySalt", "keyPrefix", "status", "maxTerminals", "createdAt", "updatedAt"]
+    },
+    "BrokerAccount": {
+      "title": "BrokerAccount",
+      "description": "Customer MT4/MT5 broker terminal metadata (never stores broker passwords or API secrets).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brokerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "serverName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "platform": { "type": "string", "enum": ["MT4", "MT5"] },
+        "accountNumberMasked": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "accountType": { "type": "string", "enum": ["Live", "Demo"] },
+        "symbolFormat": { "type": "string", "enum": ["standard", "suffix", "prefix"] },
+        "symbolAffix": { "type": "string", "maxLength": 12 },
+        "verificationStatus": { "type": "string", "enum": ["unverified", "awaiting_terminal", "connected", "error"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brokerName", "serverName", "platform", "accountNumberMasked", "accountType", "symbolFormat", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "VpsNode": {
+      "title": "VpsNode",
+      "description": "Windows trading VPS node configuration for 24/7 MT4/MT5 EA execution (never stores RDP passwords).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "provider": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "osVersion": { "type": "string", "maxLength": 60 },
+        "hostMasked": { "type": "string", "maxLength": 48 },
+        "linkedRobotId": { "type": "string", "maxLength": 128 },
+        "autoLoginConfigured": { "type": "boolean" },
+        "webRequestAllowlisted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["configured", "awaiting_terminal", "online", "offline"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "label", "provider", "region", "osVersion", "hostMasked", "autoLoginConfigured", "webRequestAllowlisted", "status", "createdAt", "updatedAt"]
+    },
+    "RobotInstance": {
+      "title": "RobotInstance",
+      "description": "DOPE FOREVER SCALPER EA instance settings and latest real terminal heartbeat telemetry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brokerAccountId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "robotName": { "type": "string", "maxLength": 80 },
+        "platform": { "type": "string", "enum": ["MT4", "MT5"] },
+        "connectionState": { "type": "string", "enum": ["offline", "awaiting_terminal", "online", "paused", "suspended"] },
+        "desiredRunning": { "type": "boolean" },
+        "strategyMode": { "type": "string", "enum": ["scalping", "trend", "hybrid"] },
+        "riskProfile": { "type": "string", "enum": ["moderate", "conservative"] },
+        "riskPercent": { "type": "number" },
+        "fixedLotSize": { "type": "number" },
+        "useAutoLot": { "type": "boolean" },
+        "maxPositions": { "type": "number" },
+        "stopLossPips": { "type": "number" },
+        "takeProfitPips": { "type": "number" },
+        "dailyLossLimitPercent": { "type": "number" },
+        "instruments": { "type": "array" },
+        "tokenPrefix": { "type": "string", "maxLength": 24 },
+        "accountBalance": { "type": "number" },
+        "accountEquity": { "type": "number" },
+        "dailyProfitLoss": { "type": "number" },
+        "openPositionsCount": { "type": "number" },
+        "lastHeartbeatAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "brokerAccountId", "robotName", "platform", "connectionState", "desiredRunning", "strategyMode", "riskProfile", "riskPercent", "fixedLotSize", "useAutoLot", "maxPositions", "stopLossPips", "takeProfitPips", "dailyLossLimitPercent", "instruments", "createdAt", "updatedAt"]
+    },
+    "RobotCommand": {
+      "title": "RobotCommand",
+      "description": "Authorized control command queued for the MT4/MT5 EA terminal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "robotId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "command": { "type": "string", "enum": ["START", "STOP", "SYNC_CONFIG", "CLOSE_ALL"] },
+        "status": { "type": "string", "enum": ["queued", "acknowledged", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "robotId", "command", "status", "createdAt", "updatedAt"]
+    },
+    "TradeActivity": {
+      "title": "TradeActivity",
+      "description": "Recorded open position or closed trade reported by an authenticated MT4/MT5 terminal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "robotId": { "type": "string", "maxLength": 128 },
+        "ticket": { "type": "string", "maxLength": 64 },
+        "symbol": { "type": "string", "maxLength": 24 },
+        "side": { "type": "string", "enum": ["BUY", "SELL"] },
+        "lots": { "type": "number" },
+        "openPrice": { "type": "number" },
+        "closePrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "takeProfit": { "type": "number" },
+        "profit": { "type": "number" },
+        "state": { "type": "string", "enum": ["open", "closed"] },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "robotId", "ticket", "symbol", "side", "lots", "openPrice", "profit", "state", "openedAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Owner-configured bank details, WhatsApp support contact, and platform operational flags.",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string", "maxLength": 100 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "accountNumber": { "type": "string", "maxLength": 40 },
+        "branchCode": { "type": "string", "maxLength": 24 },
+        "accountType": { "type": "string", "maxLength": 40 },
+        "swiftCode": { "type": "string", "maxLength": 24 },
+        "whatsappNumber": { "type": "string", "maxLength": 32 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "maintenanceMode": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bankName", "accountHolder", "accountNumber", "branchCode", "accountType", "whatsappNumber", "maintenanceMode", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles keyed by Firebase Auth UID."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/Plan" },
+      "description": "Owner-editable subscription and lifetime licence plans."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Prepaid bank transfer submissions awaiting or completing owner verification."
+    },
+    "/licences/{licenceId}": {
+      "schema": { "$ref": "#/entities/Licence" },
+      "description": "Hashed licence keys bound to single customer accounts or permanent owner licence."
+    },
+    "/broker_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/BrokerAccount" },
+      "description": "Sanitized MT4/MT5 broker connection records without credentials."
+    },
+    "/vps_nodes/{vpsId}": {
+      "schema": { "$ref": "#/entities/VpsNode" },
+      "description": "Customer Windows VPS configurations for hosting MT4/MT5 terminals."
+    },
+    "/robot_instances/{robotId}": {
+      "schema": { "$ref": "#/entities/RobotInstance" },
+      "description": "Customer DOPE FOREVER SCALPER EA configurations and connection telemetry."
+    },
+    "/robot_commands/{commandId}": {
+      "schema": { "$ref": "#/entities/RobotCommand" },
+      "description": "Queued start/stop/config commands for connected terminals."
+    },
+    "/trade_activity/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeActivity" },
+      "description": "Verified open positions and closed trade history reported by connected terminals."
+    },
+    "/system_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Owner-configured banking details, WhatsApp support, and global platform status."
+    }
+  }
+}

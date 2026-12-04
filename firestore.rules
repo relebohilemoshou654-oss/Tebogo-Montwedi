@@ -1,0 +1,457 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'montweditebogo72@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedCustomer() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus == 'approved';
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'approvalStatus', 'paymentReference', 'activationNotified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'role', 'approvalStatus', 'paymentReference', 'activePlanId', 'licenceId', 'activationNotified', 'activationMessage', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        data.role in ['customer', 'owner'] &&
+        data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
+        data.paymentReference is string && data.paymentReference.size() >= 4 && data.paymentReference.size() <= 32 &&
+        data.paymentReference.matches('^DOPE-[A-Z0-9]{4,16}$') &&
+        (!('activePlanId' in data) || (data.activePlanId is string && data.activePlanId.size() <= 64)) &&
+        (!('licenceId' in data) || (data.licenceId is string && data.licenceId.size() <= 128)) &&
+        data.activationNotified is bool &&
+        (!('activationMessage' in data) || (data.activationMessage is string && data.activationMessage.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll(['id', 'name', 'billingType', 'price', 'currency', 'durationDays', 'maxBrokerAccounts', 'benefits', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'tagline', 'billingType', 'price', 'currency', 'durationDays', 'maxBrokerAccounts', 'benefits', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 140)) &&
+        data.billingType in ['monthly', 'lifetime'] &&
+        data.price is number && data.price >= 0 && data.price <= 1000000 &&
+        data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 6 &&
+        data.durationDays is number && data.durationDays >= 0 && data.durationDays <= 36500 &&
+        data.maxBrokerAccounts is number && data.maxBrokerAccounts >= 1 && data.maxBrokerAccounts <= 50 &&
+        data.benefits is list && data.benefits.size() >= 1 && data.benefits.size() <= 12 &&
+        data.benefits[0] is string && data.benefits[0].size() <= 160 &&
+        data.isActive is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['bankName', 'accountHolder', 'accountNumber', 'branchCode', 'accountType', 'whatsappNumber', 'maintenanceMode', 'updatedAt']) &&
+        data.keys().hasOnly(['bankName', 'accountHolder', 'accountNumber', 'branchCode', 'accountType', 'swiftCode', 'whatsappNumber', 'supportEmail', 'maintenanceMode', 'updatedAt']) &&
+        data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 100 &&
+        data.accountHolder is string && data.accountHolder.size() >= 2 && data.accountHolder.size() <= 120 &&
+        data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 40 &&
+        data.branchCode is string && data.branchCode.size() >= 2 && data.branchCode.size() <= 24 &&
+        data.accountType is string && data.accountType.size() >= 2 && data.accountType.size() <= 40 &&
+        (!('swiftCode' in data) || (data.swiftCode is string && data.swiftCode.size() <= 24)) &&
+        data.whatsappNumber is string && data.whatsappNumber.size() >= 5 && data.whatsappNumber.size() <= 32 &&
+        (!('supportEmail' in data) || (data.supportEmail is string && data.supportEmail.size() <= 160)) &&
+        data.maintenanceMode is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['userId', 'userEmail', 'userName', 'planId', 'planName', 'billingType', 'amount', 'currency', 'paymentReference', 'proofFileName', 'proofUrl', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'userEmail', 'userName', 'planId', 'planName', 'billingType', 'amount', 'currency', 'paymentReference', 'proofFileName', 'proofUrl', 'proofMimeType', 'proofSizeBytes', 'status', 'reviewNote', 'reviewedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 180 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80 &&
+        data.billingType in ['monthly', 'lifetime'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
+        data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 6 &&
+        data.paymentReference is string && data.paymentReference.size() >= 4 && data.paymentReference.size() <= 32 &&
+        data.proofFileName is string && data.proofFileName.size() >= 1 && data.proofFileName.size() <= 160 &&
+        data.proofUrl is string && data.proofUrl.size() >= 1 && data.proofUrl.size() <= 280 &&
+        (!('proofMimeType' in data) || (data.proofMimeType is string && data.proofMimeType.size() <= 64)) &&
+        (!('proofSizeBytes' in data) || (data.proofSizeBytes is number && data.proofSizeBytes >= 0 && data.proofSizeBytes <= 10485760)) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 300)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLicence(data) {
+      return data.keys().hasAll(['userId', 'planId', 'planName', 'billingType', 'licenceType', 'adminPrivileges', 'keyHash', 'keySalt', 'keyPrefix', 'status', 'maxTerminals', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'customerEmail', 'customerName', 'planId', 'planName', 'billingType', 'licenceType', 'adminPrivileges', 'keyHash', 'keySalt', 'keyPrefix', 'status', 'maxTerminals', 'boundDeviceId', 'expiresAt', 'redeemedAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 180)) &&
+        (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120)) &&
+        isValidId(data.planId) &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80 &&
+        data.billingType in ['monthly', 'lifetime'] &&
+        data.licenceType in ['owner_admin', 'customer'] &&
+        data.adminPrivileges is bool &&
+        data.keyHash is string && data.keyHash.size() >= 32 && data.keyHash.size() <= 128 &&
+        data.keySalt is string && data.keySalt.size() >= 8 && data.keySalt.size() <= 64 &&
+        data.keyPrefix is string && data.keyPrefix.size() >= 4 && data.keyPrefix.size() <= 48 &&
+        data.status in ['issued', 'active', 'expired', 'revoked', 'suspended'] &&
+        data.maxTerminals is number && data.maxTerminals >= 1 && data.maxTerminals <= 100 &&
+        (!('boundDeviceId' in data) || (data.boundDeviceId is string && data.boundDeviceId.size() <= 128)) &&
+        (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 64)) &&
+        (!('redeemedAt' in data) || (data.redeemedAt is string && data.redeemedAt.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBrokerAccount(data) {
+      return data.keys().hasAll(['userId', 'brokerName', 'serverName', 'platform', 'accountNumberMasked', 'accountType', 'symbolFormat', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'brokerName', 'serverName', 'platform', 'accountNumberMasked', 'accountType', 'symbolFormat', 'symbolAffix', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.brokerName is string && data.brokerName.size() >= 2 && data.brokerName.size() <= 80 &&
+        data.serverName is string && data.serverName.size() >= 2 && data.serverName.size() <= 100 &&
+        data.platform in ['MT4', 'MT5'] &&
+        data.accountNumberMasked is string && data.accountNumberMasked.size() >= 4 && data.accountNumberMasked.size() <= 24 &&
+        data.accountType in ['Live', 'Demo'] &&
+        data.symbolFormat in ['standard', 'suffix', 'prefix'] &&
+        (!('symbolAffix' in data) || (data.symbolAffix is string && data.symbolAffix.size() <= 12)) &&
+        data.verificationStatus in ['unverified', 'awaiting_terminal', 'connected', 'error'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVpsNode(data) {
+      return data.keys().hasAll(['userId', 'label', 'provider', 'region', 'osVersion', 'hostMasked', 'autoLoginConfigured', 'webRequestAllowlisted', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'label', 'provider', 'region', 'osVersion', 'hostMasked', 'linkedRobotId', 'autoLoginConfigured', 'webRequestAllowlisted', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.label is string && data.label.size() >= 2 && data.label.size() <= 80 &&
+        data.provider is string && data.provider.size() >= 2 && data.provider.size() <= 60 &&
+        data.region is string && data.region.size() >= 2 && data.region.size() <= 60 &&
+        data.osVersion is string && data.osVersion.size() >= 2 && data.osVersion.size() <= 60 &&
+        data.hostMasked is string && data.hostMasked.size() >= 3 && data.hostMasked.size() <= 48 &&
+        (!('linkedRobotId' in data) || (data.linkedRobotId is string && data.linkedRobotId.size() <= 128)) &&
+        data.autoLoginConfigured is bool &&
+        data.webRequestAllowlisted is bool &&
+        data.status in ['configured', 'awaiting_terminal', 'online', 'offline'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRobotInstance(data) {
+      return data.keys().hasAll(['userId', 'brokerAccountId', 'robotName', 'platform', 'connectionState', 'desiredRunning', 'strategyMode', 'riskProfile', 'riskPercent', 'fixedLotSize', 'useAutoLot', 'maxPositions', 'stopLossPips', 'takeProfitPips', 'dailyLossLimitPercent', 'instruments', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'brokerAccountId', 'robotName', 'platform', 'connectionState', 'desiredRunning', 'strategyMode', 'riskProfile', 'riskPercent', 'fixedLotSize', 'useAutoLot', 'maxPositions', 'stopLossPips', 'takeProfitPips', 'dailyLossLimitPercent', 'instruments', 'tokenPrefix', 'accountBalance', 'accountEquity', 'dailyProfitLoss', 'openPositionsCount', 'lastHeartbeatAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        isValidId(data.brokerAccountId) &&
+        data.robotName is string && data.robotName.size() >= 2 && data.robotName.size() <= 80 &&
+        data.platform in ['MT4', 'MT5'] &&
+        data.connectionState in ['offline', 'awaiting_terminal', 'online', 'paused', 'suspended'] &&
+        data.desiredRunning is bool &&
+        data.strategyMode in ['scalping', 'trend', 'hybrid'] &&
+        data.riskProfile in ['moderate', 'conservative'] &&
+        data.riskPercent is number && data.riskPercent >= 0.1 && data.riskPercent <= 10 &&
+        data.fixedLotSize is number && data.fixedLotSize >= 0.01 && data.fixedLotSize <= 50 &&
+        data.useAutoLot is bool &&
+        data.maxPositions is number && data.maxPositions >= 1 && data.maxPositions <= 20 &&
+        data.stopLossPips is number && data.stopLossPips >= 5 && data.stopLossPips <= 500 &&
+        data.takeProfitPips is number && data.takeProfitPips >= 5 && data.takeProfitPips <= 1000 &&
+        data.dailyLossLimitPercent is number && data.dailyLossLimitPercent >= 0.5 && data.dailyLossLimitPercent <= 25 &&
+        data.instruments is list && data.instruments.size() >= 1 && data.instruments.size() <= 10 &&
+        data.instruments[0] is string && data.instruments[0].size() <= 16 &&
+        (!('tokenPrefix' in data) || (data.tokenPrefix is string && data.tokenPrefix.size() <= 24)) &&
+        (!('accountBalance' in data) || data.accountBalance is number) &&
+        (!('accountEquity' in data) || data.accountEquity is number) &&
+        (!('dailyProfitLoss' in data) || data.dailyProfitLoss is number) &&
+        (!('openPositionsCount' in data) || data.openPositionsCount is number) &&
+        (!('lastHeartbeatAt' in data) || (data.lastHeartbeatAt is string && data.lastHeartbeatAt.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRobotCommand(data) {
+      return data.keys().hasAll(['userId', 'robotId', 'command', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'robotId', 'command', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        isValidId(data.robotId) &&
+        data.command in ['START', 'STOP', 'SYNC_CONFIG', 'CLOSE_ALL'] &&
+        data.status in ['queued', 'acknowledged', 'expired'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTradeActivity(data) {
+      return data.keys().hasAll(['userId', 'robotId', 'ticket', 'symbol', 'side', 'lots', 'openPrice', 'profit', 'state', 'openedAt']) &&
+        data.keys().hasOnly(['userId', 'robotId', 'ticket', 'symbol', 'side', 'lots', 'openPrice', 'closePrice', 'stopLoss', 'takeProfit', 'profit', 'state', 'openedAt', 'closedAt']) &&
+        isValidId(data.userId) &&
+        isValidId(data.robotId) &&
+        data.ticket is string && data.ticket.size() >= 1 && data.ticket.size() <= 64 &&
+        data.symbol is string && data.symbol.size() >= 2 && data.symbol.size() <= 24 &&
+        data.side in ['BUY', 'SELL'] &&
+        data.lots is number && data.lots >= 0.01 && data.lots <= 100 &&
+        data.openPrice is number &&
+        (!('closePrice' in data) || data.closePrice is number) &&
+        (!('stopLoss' in data) || data.stopLoss is number) &&
+        (!('takeProfit' in data) || data.takeProfit is number) &&
+        data.profit is number &&
+        data.state in ['open', 'closed'] &&
+        data.openedAt is string && data.openedAt.size() <= 64 &&
+        (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 64));
+    }
+
+    // --- Collection Rules ---
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) && isSignedIn() &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (incoming().role == 'customer' && incoming().approvalStatus == 'pending' && incoming().activationNotified == false && !('licenceId' in incoming()))
+        );
+      allow update: if isValidId(userId) && isSignedIn() &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().approvalStatus == existing().approvalStatus &&
+            incoming().paymentReference == existing().paymentReference &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'activePlanId', 'activationNotified', 'updatedAt'])
+          ) ||
+          (
+            // Customer can activate their own profile ONLY if binding an already-active licence assigned to their UID
+            isOwner(userId) &&
+            incoming().role == 'customer' &&
+            existing().approvalStatus == 'pending' &&
+            incoming().approvalStatus == 'approved' &&
+            incoming().paymentReference == existing().paymentReference &&
+            'licenceId' in incoming() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'licenceId', 'activePlanId', 'activationNotified', 'activationMessage', 'updatedAt']) &&
+            exists(/databases/$(database)/documents/licences/$(incoming().licenceId)) &&
+            get(/databases/$(database)/documents/licences/$(incoming().licenceId)).data.userId == request.auth.uid &&
+            get(/databases/$(database)/documents/licences/$(incoming().licenceId)).data.status == 'active'
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /plans/{planId} {
+      allow get: if isValidId(planId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(planId) && isAdmin() && isValidPlan(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    match /system_settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidSystemSettings(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(paymentId) && isSignedIn() &&
+        isValidPayment(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        !('reviewedBy' in incoming()) &&
+        exists(/databases/$(database)/documents/plans/$(incoming().planId));
+      allow update: if isValidId(paymentId) && isAdmin() &&
+        isValidPayment(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /licences/{licenceId} {
+      allow get: if isValidId(licenceId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(licenceId) && isAdmin() &&
+        isValidLicence(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(licenceId) && isSignedIn() &&
+        isValidLicence(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // One-time redemption transition by assigned customer after backend key verification
+            existing().userId == request.auth.uid &&
+            existing().status == 'issued' &&
+            incoming().status == 'active' &&
+            incoming().keyHash == existing().keyHash &&
+            incoming().keySalt == existing().keySalt &&
+            incoming().keyPrefix == existing().keyPrefix &&
+            incoming().adminPrivileges == existing().adminPrivileges &&
+            incoming().billingType == existing().billingType &&
+            incoming().licenceType == existing().licenceType &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'boundDeviceId', 'redeemedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(licenceId) && isAdmin();
+    }
+
+    match /broker_accounts/{accountId} {
+      allow get: if isValidId(accountId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(accountId) && isSignedIn() &&
+        isValidBrokerAccount(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isApprovedCustomer();
+      allow update: if isValidId(accountId) && isSignedIn() &&
+        isValidBrokerAccount(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            isApprovedCustomer() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['brokerName', 'serverName', 'platform', 'accountNumberMasked', 'accountType', 'symbolFormat', 'symbolAffix', 'verificationStatus', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(accountId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /vps_nodes/{vpsId} {
+      allow get: if isValidId(vpsId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(vpsId) && isSignedIn() &&
+        isValidVpsNode(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isApprovedCustomer();
+      allow update: if isValidId(vpsId) && isSignedIn() &&
+        isValidVpsNode(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            isApprovedCustomer() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['label', 'provider', 'region', 'osVersion', 'hostMasked', 'linkedRobotId', 'autoLoginConfigured', 'webRequestAllowlisted', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(vpsId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /robot_instances/{robotId} {
+      allow get: if isValidId(robotId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(robotId) && isSignedIn() &&
+        isValidRobotInstance(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isApprovedCustomer() &&
+        exists(/databases/$(database)/documents/broker_accounts/$(incoming().brokerAccountId)) &&
+        get(/databases/$(database)/documents/broker_accounts/$(incoming().brokerAccountId)).data.userId == request.auth.uid;
+      allow update: if isValidId(robotId) && isSignedIn() &&
+        isValidRobotInstance(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            isApprovedCustomer() &&
+            existing().connectionState != 'suspended' &&
+            incoming().connectionState != 'suspended' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['brokerAccountId', 'platform', 'connectionState', 'desiredRunning', 'strategyMode', 'riskProfile', 'riskPercent', 'fixedLotSize', 'useAutoLot', 'maxPositions', 'stopLossPips', 'takeProfitPips', 'dailyLossLimitPercent', 'instruments', 'tokenPrefix', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(robotId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+    }
+
+    match /robot_commands/{commandId} {
+      allow get: if isValidId(commandId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(commandId) && isSignedIn() &&
+        isValidRobotCommand(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'queued' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isApprovedCustomer() &&
+        exists(/databases/$(database)/documents/robot_instances/$(incoming().robotId)) &&
+        get(/databases/$(database)/documents/robot_instances/$(incoming().robotId)).data.userId == request.auth.uid;
+      allow update: if isValidId(commandId) && isAdmin() &&
+        isValidRobotCommand(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(commandId) && isAdmin();
+    }
+
+    match /trade_activity/{tradeId} {
+      allow get: if isValidId(tradeId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isValidId(tradeId) && isAdmin() && isValidTradeActivity(incoming());
+    }
+  }
+}
